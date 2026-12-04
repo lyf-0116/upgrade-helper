@@ -59,7 +59,7 @@ const CompletedFilesCounter = styled(
         /{total}
       </Popover>
       <Confetti
-        active={completed === total}
+        active={total > 0 && completed === total}
         config={{
           elementCount: 200,
           angle: 130,
@@ -84,6 +84,7 @@ const CompletedFilesCounter = styled(
   transition: transform 0.3s;
   cursor: ${({ popoverCursorType }) => popoverCursorType};
   ${({ completed, total }) =>
+    total > 0 &&
     completed === total &&
     css`
       transform: translateY(70px);

@@ -8,6 +8,17 @@ import {
 } from './constants'
 import versions from './releases'
 
+export {
+  getVersionKey,
+  buildReleaseIndex,
+  getReleaseVersion,
+  filterReleasedVersions,
+  getFirstMajorRelease,
+  validateReleasedVersion,
+  isUpgradeComplete,
+  type ReleaseIndex,
+} from './utils/version'
+
 const getRNDiffRepository = ({ packageName }: { packageName: string }) =>
   RN_DIFF_REPOSITORIES[packageName]
 

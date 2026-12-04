@@ -25,20 +25,34 @@ export const useFetchDiff = ({
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isDone, setIsDone] = useState<boolean>(false)
   const [diff, setDiff] = useState<File[]>([])
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const fetchDiff = async () => {
       setIsLoading(true)
       setIsDone(false)
+      setError(null)
 
       const [response] = await Promise.all([
         fetch(getDiffURL({ packageName, language, fromVersion, toVersion })),
         delay(300),
       ])
 
-      const diff = await response.text()
+      if (!response.ok) {
+        // A failed/404 response would parse into an empty diff and wrongly
+        // surface the "upgrade is done" message. Surface the failure instead.
+        setDiff([])
+        setError(
+          `Could not load the diff for ${fromVersion}..${toVersion} (${response.status}).`
+        )
+        setIsLoading(false)
+        setIsDone(true)
+        return
+      }
 
-      setDiff(movePackageJsonToTop(parseDiff(diff)))
+      const diffText = await response.text()
+
+      setDiff(movePackageJsonToTop(parseDiff(diffText)))
 
       setIsLoading(false)
       setIsDone(true)
@@ -55,5 +69,6 @@ export const useFetchDiff = ({
     isLoading,
     isDone,
     diff,
+    error,
   }
 }

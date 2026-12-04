@@ -8,6 +8,13 @@ import UpgradeButton from './UpgradeButton'
 import { useFetchReleaseVersions } from '../../hooks/fetch-release-versions'
 import { updateURL } from '../../utils/update-url'
 import { deviceSizes } from '../../utils/device-sizes'
+import {
+  buildReleaseIndex,
+  filterReleasedVersions,
+  getFirstMajorRelease,
+  validateReleasedVersion,
+  type ReleaseIndex,
+} from '../../utils/version'
 import type { SelectProps } from './Select'
 
 export const testIDs = {
@@ -80,17 +87,6 @@ const compareReleaseCandidateVersions = ({
     semver.diff(version, versionToCompare)
   )
 
-const getLatestMajorReleaseVersion = (releasedVersions: string[]) =>
-  semver.valid(
-    semver.coerce(
-      releasedVersions.find(
-        (releasedVersion) =>
-          !semver.prerelease(releasedVersion) &&
-          semver.patch(releasedVersion) === 0
-      )
-    )
-  )
-
 // Check if `from` rc version is one of the latest major release (ie. 0.60.0)
 const checkIfVersionIsALatestRC = ({
   version,
@@ -108,12 +104,12 @@ const checkIfVersionIsALatestRC = ({
 // Filters out release candidates from `releasedVersion` with the
 // exception of the release candidates from the latest version
 const getReleasedVersionsWithCandidates = ({
-  releasedVersions,
+  versionIndex,
   toVersion,
   latestVersion,
   showReleaseCandidates,
 }: {
-  releasedVersions: string[]
+  versionIndex: ReleaseIndex
   toVersion: string
   latestVersion: string
   showReleaseCandidates: boolean
@@ -121,7 +117,7 @@ const getReleasedVersionsWithCandidates = ({
   const isToVersionAReleaseCandidate = semver.prerelease(toVersion) !== null
   const isLatestAReleaseCandidate = semver.prerelease(latestVersion) !== null
 
-  return releasedVersions.filter((releasedVersion) => {
+  return versionIndex.releases.filter((releasedVersion) => {
     // Show the release candidates of the latest version
     const isLatestReleaseCandidate =
       showReleaseCandidates &&
@@ -145,76 +141,6 @@ const getReleasedVersionsWithCandidates = ({
         }))
     )
   })
-}
-
-const getReleasedVersions = ({
-  releasedVersions,
-  minVersion,
-  maxVersion,
-}: {
-  releasedVersions: string[]
-  minVersion?: string
-  maxVersion?: string
-}): string[] => {
-  const latestMajorReleaseVersion =
-    getLatestMajorReleaseVersion(releasedVersions)
-
-  const isVersionAReleaseAndOfLatest = (version: string) =>
-    version.includes('rc') &&
-    semver.valid(semver.coerce(version)) === latestMajorReleaseVersion
-
-  return releasedVersions.filter(
-    (releasedVersion) =>
-      releasedVersion.length > 0 &&
-      ((maxVersion && semver.lt(releasedVersion, maxVersion)) ||
-        (minVersion &&
-          semver.gt(releasedVersion, minVersion) &&
-          !isVersionAReleaseAndOfLatest(releasedVersion)))
-  )
-}
-
-// Finds the first minor release (which in react-native is the major) when compared to another version
-const getFirstMajorRelease = ({
-  releasedVersions,
-  versionToCompare,
-}: {
-  releasedVersions: string[]
-  versionToCompare: string
-}) =>
-  releasedVersions.find((releasedVersion) => {
-    const releasedVersionValid = semver.valid(semver.coerce(releasedVersion))
-    const versionToCompareValid = semver.valid(semver.coerce(versionToCompare))
-
-    return (
-      semver.lt(releasedVersion, versionToCompare) &&
-      releasedVersionValid &&
-      versionToCompareValid &&
-      semver.diff(releasedVersionValid, versionToCompareValid) === 'minor'
-    )
-  })
-
-// Return if version exists in the ones returned from GitHub
-const doesVersionExist = ({
-  version,
-  allVersions,
-  minVersion,
-}: {
-  version: string | null
-  allVersions: string[]
-  minVersion?: string
-}): boolean => {
-  try {
-    if (version === null) {
-      return false
-    }
-
-    return (
-      allVersions.includes(version) &&
-      (!minVersion || semver.gt(version, minVersion))
-    )
-  } catch (_error) {
-    return false
-  }
 }
 
 const VersionSelector = ({
@@ -250,52 +176,70 @@ const VersionSelector = ({
   useEffect(() => {
     const versionsInURL = getVersionsInURL()
 
-    const fetchVersions = async () => {
+    const fetchVersions = () => {
+      const versionIndex = buildReleaseIndex(releaseVersions)
+
+      // An empty RELEASES response (fetch failure / upstream issue) must not
+      // crash the selectors: keep them empty instead of throwing on undefined.
+      if (versionIndex.releases.length === 0) {
+        setAllVersions([])
+        setFromVersionList([])
+        setToVersionList([])
+        setLocalFromVersion('')
+        setLocalToVersion('')
+        setHasVersionsFromURL(false)
+        return
+      }
+
       // Check if the versions provided in the URL are valid
-      const hasFromVersionInURL = doesVersionExist({
+      const fromVersionFromURL = validateReleasedVersion({
+        versionIndex,
         version: versionsInURL.fromVersion,
-        allVersions: releaseVersions,
       })
 
-      const hasToVersionInURL = doesVersionExist({
+      const toVersionFromURL = validateReleasedVersion({
+        versionIndex,
         version: versionsInURL.toVersion,
-        allVersions: releaseVersions,
         minVersion: versionsInURL.fromVersion,
       })
 
-      const latestVersion = releaseVersions[0]
+      const hasFromVersionInURL = fromVersionFromURL !== null
+      const hasToVersionInURL = toVersionFromURL !== null
+
+      const latestVersion = versionIndex.releases[0]
       // If the version from URL is not valid then fallback to the latest
       const toVersionToBeSet = hasToVersionInURL
-        ? versionsInURL.toVersion
+        ? toVersionFromURL
         : latestVersion
 
       // Remove `rc` versions from the array of versions
       const sanitizedVersions = getReleasedVersionsWithCandidates({
-        releasedVersions: releaseVersions,
+        versionIndex,
         toVersion: toVersionToBeSet,
         latestVersion,
         showReleaseCandidates,
       })
 
+      const sanitizedVersionIndex = buildReleaseIndex(sanitizedVersions)
       setAllVersions(sanitizedVersions)
 
       const fromVersionToBeSet = hasFromVersionInURL
-        ? versionsInURL.fromVersion
+        ? fromVersionFromURL
         : // Get first major release before latest
           getFirstMajorRelease({
-            releasedVersions: sanitizedVersions,
+            versionIndex: sanitizedVersionIndex,
             versionToCompare: toVersionToBeSet,
           }) || sanitizedVersions[sanitizedVersions.length - 1] // Fallback to last version if no major release found
 
       setFromVersionList(
-        getReleasedVersions({
-          releasedVersions: sanitizedVersions,
+        filterReleasedVersions({
+          versionIndex: sanitizedVersionIndex,
           maxVersion: toVersionToBeSet,
         })
       )
       setToVersionList(
-        getReleasedVersions({
-          releasedVersions: sanitizedVersions,
+        filterReleasedVersions({
+          versionIndex: sanitizedVersionIndex,
           minVersion: fromVersionToBeSet,
         })
       )
@@ -324,15 +268,16 @@ const VersionSelector = ({
       return
     }
 
+    const allVersionsIndex = buildReleaseIndex(allVersions)
     setFromVersionList(
-      getReleasedVersions({
-        releasedVersions: allVersions,
+      filterReleasedVersions({
+        versionIndex: allVersionsIndex,
         maxVersion: localToVersion,
       })
     )
     setToVersionList(
-      getReleasedVersions({
-        releasedVersions: allVersions,
+      filterReleasedVersions({
+        versionIndex: allVersionsIndex,
         minVersion: localFromVersion,
       })
     )

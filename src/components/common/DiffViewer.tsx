@@ -8,7 +8,11 @@ import {
   ChangeEventArgs,
 } from 'react-diff-view'
 import 'react-diff-view/style/index.css'
-import { getTransitionDuration, getChangelogURL } from '../../utils'
+import {
+  getTransitionDuration,
+  getChangelogURL,
+  isUpgradeComplete,
+} from '../../utils'
 import DiffSection from './Diff/DiffSection'
 import DiffLoading from './Diff/DiffLoading'
 import UsefulContentSection from './UsefulContentSection'
@@ -84,7 +88,7 @@ const DiffViewer = ({
   appName,
   appPackage,
 }: DiffViewerProps) => {
-  const { isLoading, isDone, diff } = useFetchDiff({
+  const { isLoading, isDone, diff, error } = useFetchDiff({
     shouldShowDiff,
     packageName,
     language,
@@ -139,7 +143,10 @@ const DiffViewer = ({
     diff: File[]
     completedDiffs: string[]
   }) =>
-    diff.length === completedDiffs.length && (
+    isUpgradeComplete({
+      diffLength: diff.length,
+      completedLength: completedDiffs.length,
+    }) && (
       <Alert
         style={{ marginTop: 16 }}
         message="Your upgrade is done 🎉🎉"
@@ -201,6 +208,20 @@ const DiffViewer = ({
     handleCompleteDiff: handleCompleteDiff,
     selectedChanges: selectedChanges,
     onToggleChangeSelection: onToggleChangeSelection,
+  }
+
+  if (error) {
+    return (
+      <Container>
+        <Alert
+          style={{ marginTop: 16 }}
+          message="Unable to load the diff"
+          description={error}
+          type="error"
+          showIcon
+        />
+      </Container>
+    )
   }
 
   return (

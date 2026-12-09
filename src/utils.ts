@@ -7,6 +7,7 @@ import {
   RN_CHANGELOG_URLS,
 } from './constants'
 import versions from './releases'
+import type { File } from 'gitdiff-parser'
 
 const getRNDiffRepository = ({ packageName }: { packageName: string }) =>
   RN_DIFF_REPOSITORIES[packageName]
@@ -150,6 +151,79 @@ export const getChangelogURL = ({
 // If the browser is headless (running puppeteer) then it doesn't have any duration
 export const getTransitionDuration = (duration: number) =>
   navigator.webdriver ? 0 : duration
+
+/**
+ * Stable ordering for the parsed diff files. `package.json` always stays on
+ * top; every other file keeps the order it had in the raw diff. Returning an
+ * explicit `0` keeps the result identical across refreshes instead of relying
+ * on an engine-specific tie break, which previously made the first item (and
+ * therefore anchor links) drift between loads.
+ */
+export const sortDiffFiles = (parsedDiff: File[]): File[] =>
+  [...parsedDiff].sort(({ newPath: firstPath }, { newPath: secondPath }) => {
+    const isFirstPackageJson = firstPath.includes('package.json')
+    const isSecondPackageJson = secondPath.includes('package.json')
+
+    if (isFirstPackageJson === isSecondPackageJson) {
+      return 0
+    }
+
+    return isFirstPackageJson ? -1 : 1
+  })
+
+/**
+ * The 0.61 -> 0.62 upgrade hides `gradlew.bat` because only its line endings
+ * changed and the whole file rendered as a diff. The same predicate drives
+ * both rendering and the completed-files counter, so a hidden file can no
+ * longer stay in the total while being impossible to mark as done.
+ */
+export const isHiddenDiffFile = ({
+  diffFile,
+  fromVersion,
+  toVersion,
+}: {
+  diffFile: File
+  fromVersion: string
+  toVersion: string
+}) => {
+  const isUpgradingFrom61 = semver.satisfies(fromVersion, '>= 0.61.0 <= 0.62.0')
+  const isUpgradingTo62 = semver.satisfies(toVersion, '>= 0.62.0 <= 0.63.0')
+
+  return (
+    isUpgradingFrom61 &&
+    isUpgradingTo62 &&
+    !!diffFile.oldPath.match(/gradlew.bat/) &&
+    !!diffFile.newPath.match(/gradlew.bat/)
+  )
+}
+
+/**
+ * Builds a unique key per diff file. Blob revisions alone collide when two
+ * files share the same before/after blobs (for example newly added files with
+ * identical contents), which previously made completing one file complete the
+ * other one as well. Prefixing the file paths keeps every entry independent
+ * while still distinguishing revisions of the same path.
+ */
+export const getDiffKey = (diffFile: File) =>
+  `${diffFile.oldPath}->${diffFile.newPath}:${diffFile.oldRevision}..${diffFile.newRevision}`
+
+/**
+ * Anchor ids are derived from file paths, never from the completion key, so
+ * share links keep landing on the same file even though the completion key
+ * changed. Kept in sync with `DiffHeader.generatePathId`.
+ */
+export const getDiffAnchorId = ({
+  oldPath,
+  newPath,
+}: {
+  oldPath: string
+  newPath: string
+}) => {
+  const isMoved = oldPath !== newPath
+  const resolvedNewPath = newPath === '/dev/null' ? 'deleted' : newPath
+  const path = isMoved ? oldPath + '-' + resolvedNewPath : oldPath
+  return encodeURIComponent(path.replace(/[/\\]/g, '-'))
+}
 
 // settings constants
 export const SHOW_LATEST_RCS = 'Show latest release candidates'

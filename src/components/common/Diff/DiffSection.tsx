@@ -1,10 +1,10 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState } from 'react'
 import { Typography } from 'antd'
 import styled from '@emotion/styled'
-import semver from 'semver'
 import Diff from './Diff'
 import type { File } from 'gitdiff-parser'
 import type { ChangeEventArgs, ViewType } from 'react-diff-view'
+import { isHiddenDiffFile } from '../../../utils'
 
 export const testIDs = {
   diffSection: 'diffSection',
@@ -53,19 +53,6 @@ const DiffSection = ({
     isDoneSection ? true : undefined
   )
 
-  const getIsUpgradingFrom61To62 = useCallback(() => {
-    const isUpgradingFrom61 = semver.satisfies(
-      fromVersion,
-      '>= 0.61.0 <= 0.62.0'
-    )
-
-    const isUpgradingTo62 = semver.satisfies(toVersion, '>= 0.62.0 <= 0.63.0')
-
-    return isUpgradingFrom61 && isUpgradingTo62
-  }, [fromVersion, toVersion])
-
-  const isUpgradingFrom61To62 = getIsUpgradingFrom61To62()
-
   return (
     <div data-testid={testIDs.diffSection}>
       {title && completedDiffs.length > 0 && (
@@ -83,14 +70,10 @@ const DiffSection = ({
           return null
         }
 
-        // This is here because there was a change in the line-endings of the
-        // `gradlew.bat` from version 0.61 to 0.62 which showed the entire file
-        // as a big change
-        if (
-          isUpgradingFrom61To62 &&
-          diffFile.oldPath.match(/gradlew.bat/) &&
-          diffFile.newPath.match(/gradlew.bat/)
-        ) {
+        // Line-ending-only change hidden for 0.61 -> 0.62. The same predicate
+        // drives the counter total in DiffViewer, so hidden files stay
+        // clickable-count consistent.
+        if (isHiddenDiffFile({ diffFile, fromVersion, toVersion })) {
           return null
         }
 

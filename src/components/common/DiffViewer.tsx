@@ -8,7 +8,12 @@ import {
   ChangeEventArgs,
 } from 'react-diff-view'
 import 'react-diff-view/style/index.css'
-import { getTransitionDuration, getChangelogURL } from '../../utils'
+import {
+  getTransitionDuration,
+  getChangelogURL,
+  getDiffKey,
+  isHiddenDiffFile,
+} from '../../utils'
 import DiffSection from './Diff/DiffSection'
 import DiffLoading from './Diff/DiffLoading'
 import UsefulContentSection from './UsefulContentSection'
@@ -36,14 +41,6 @@ const Link = styled.a<{ theme?: Theme }>`
   padding: 4px 15px;
   color: ${({ theme }) => theme.link};
 `
-
-const getDiffKey = ({
-  oldRevision,
-  newRevision,
-}: {
-  oldRevision: string
-  newRevision: string
-}) => `${oldRevision}${newRevision}`
 
 const scrollToRef = (ref?: React.RefObject<HTMLElement>) =>
   ref?.current?.scrollIntoView({ behavior: 'smooth' })
@@ -84,7 +81,7 @@ const DiffViewer = ({
   appName,
   appPackage,
 }: DiffViewerProps) => {
-  const { isLoading, isDone, diff } = useFetchDiff({
+  const { isLoading, diff } = useFetchDiff({
     shouldShowDiff,
     packageName,
     language,
@@ -133,13 +130,14 @@ const DiffViewer = ({
   }
 
   const renderUpgradeDoneMessage = ({
-    diff,
+    total,
     completedDiffs,
   }: {
-    diff: File[]
+    total: number
     completedDiffs: string[]
   }) =>
-    diff.length === completedDiffs.length && (
+    total > 0 &&
+    total === completedDiffs.length && (
       <Alert
         style={{ marginTop: 16 }}
         message="Your upgrade is done 🎉🎉"
@@ -162,6 +160,15 @@ const DiffViewer = ({
 
   const [, jumpToAnchorOnce] = useReducer(jumpToAnchor, false)
 
+  // Switching package, language or version pair starts progress from zero.
+  // Resetting on the request identity prevents completions from a previous
+  // diff from leaking into the new one while it is still loading.
+  const diffIdentity = `${packageName}/${language}/${fromVersion}..${toVersion}`
+
+  useEffect(() => {
+    resetCompletedDiffs()
+  }, [diffIdentity])
+
   let changelog
   if (!toVersion.includes('-rc')) {
     const href = getChangelogURL({ packageName, version: toVersion })
@@ -171,12 +178,6 @@ const DiffViewer = ({
       </Link>
     )
   }
-
-  useEffect(() => {
-    if (!isDone) {
-      resetCompletedDiffs()
-    }
-  }, [isDone])
 
   if (!shouldShowDiff) {
     return null
@@ -192,8 +193,14 @@ const DiffViewer = ({
     )
   }
 
+  // Files hidden by version-specific rules are not clickable, so they must be
+  // excluded from both the rendered sections and the counter denominator.
+  const visibleDiff = diff.filter(
+    (diffFile: File) => !isHiddenDiffFile({ diffFile, fromVersion, toVersion })
+  )
+
   const diffSectionProps = {
-    diff: diff,
+    diff: visibleDiff,
     getDiffKey: getDiffKey,
     completedDiffs: completedDiffs,
     fromVersion: fromVersion,
@@ -245,7 +252,10 @@ const DiffViewer = ({
             appPackage={appPackage}
           />
 
-          {renderUpgradeDoneMessage({ diff, completedDiffs })}
+          {renderUpgradeDoneMessage({
+            total: visibleDiff.length,
+            completedDiffs,
+          })}
 
           <DiffSection
             {...diffSectionProps}
@@ -262,7 +272,7 @@ const DiffViewer = ({
 
       <CompletedFilesCounter
         completed={completedDiffs.length}
-        total={diff.length}
+        total={visibleDiff.length}
         onClick={handleCompletedFilesCounterClick}
         popoverContent={donePopoverOpts.content}
         popoverCursorType={donePopoverOpts.cursorType}

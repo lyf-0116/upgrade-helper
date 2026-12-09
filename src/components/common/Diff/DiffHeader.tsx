@@ -10,7 +10,7 @@ import {
   RollbackOutlined,
   LinkOutlined,
 } from '@ant-design/icons'
-import { getFilePathsToShow } from '../../../utils'
+import { getFilePathsToShow, getDiffAnchorId } from '../../../utils'
 import { CopyToClipboard } from 'react-copy-to-clipboard'
 import DiffCommentReminder from './DiffCommentReminder'
 import DownloadFileButton from '../DownloadFileButton'
@@ -71,15 +71,6 @@ const FileName = ({
   }
 
   return <span>{newPath}</span>
-}
-
-function generatePathId(oldPath: string, newPath: string) {
-  const isMoved = oldPath !== newPath
-  if (newPath === '/dev/null') {
-    newPath = 'deleted'
-  }
-  const path = isMoved ? oldPath + '-' + newPath : oldPath
-  return encodeURIComponent(path.replace(/[/\\]/g, '-'))
 }
 
 const FileStatus = ({
@@ -341,7 +332,7 @@ const DiffHeader = ({
   })
 
   const id = React.useMemo(
-    () => generatePathId(oldPath, newPath),
+    () => getDiffAnchorId({ oldPath, newPath }),
     [oldPath, newPath]
   )
 

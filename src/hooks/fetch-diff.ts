@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
 import { parseDiff } from 'react-diff-view'
 import type { File } from 'gitdiff-parser'
-import { getDiffURL } from '../utils'
+import { getDiffURL, sortDiffFiles } from '../utils'
 
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms))
-
-const movePackageJsonToTop = (parsedDiff: File[]) =>
-  parsedDiff.sort(({ newPath }) => (newPath.includes('package.json') ? -1 : 1))
 
 interface UseFetchDiffProps {
   shouldShowDiff: boolean
@@ -27,6 +24,8 @@ export const useFetchDiff = ({
   const [diff, setDiff] = useState<File[]>([])
 
   useEffect(() => {
+    let isCancelled = false
+
     const fetchDiff = async () => {
       setIsLoading(true)
       setIsDone(false)
@@ -38,7 +37,11 @@ export const useFetchDiff = ({
 
       const diff = await response.text()
 
-      setDiff(movePackageJsonToTop(parseDiff(diff)))
+      if (isCancelled) {
+        return
+      }
+
+      setDiff(sortDiffFiles(parseDiff(diff)))
 
       setIsLoading(false)
       setIsDone(true)
@@ -48,6 +51,10 @@ export const useFetchDiff = ({
 
     if (shouldShowDiff) {
       fetchDiff()
+    }
+
+    return () => {
+      isCancelled = true
     }
   }, [shouldShowDiff, packageName, language, fromVersion, toVersion])
 
